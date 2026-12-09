@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "regbh-bench"
-version = "0.1.0"
+version = "0.1.1"
 description = "Open-source benchmark suite for regular Hayward / Kerr-Hayward black holes: curvature invariants, Hawking Page curves, gravitational-wave echo matched-filter SNR, LVK catalog horizon census, and microquasar QPOs."
 readme = "README.md"
 requires-python = ">=3.9"
