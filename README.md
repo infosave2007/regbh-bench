@@ -1,6 +1,7 @@
 # regbh-bench
 
 [![CI](https://github.com/infosave2007/regbh-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/infosave2007/regbh-bench/actions/workflows/ci.yml)
+[![PyPI version](https://img.shields.io/pypi/v/regbh-bench.svg)](https://pypi.org/project/regbh-bench/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-green.svg)](pyproject.toml)
 
@@ -21,12 +22,14 @@
 ## Installation
 
 ```bash
-pip install -e .
+pip install regbh-bench
 ```
 
-For development and tests:
+For local editable development and tests:
 
 ```bash
+git clone https://github.com/infosave2007/regbh-bench.git
+cd regbh-bench
 pip install -e ".[dev]"
 pytest -v
 ```
