@@ -18,6 +18,7 @@ from .hayward import (
     simulate_hayward_page_curve,
 )
 from .qpo import evaluate_rxte_microquasars
+from .spins import evaluate_xray_binary_spins, kerr_equivalent_max_spin_curve
 
 
 def _cmd_thermo(ell_km: float, as_json: bool) -> int:
@@ -97,12 +98,31 @@ def _cmd_qpo(ell_km: float, as_json: bool) -> int:
     return 0
 
 
+def _cmd_spins(ell_km: float, as_json: bool) -> int:
+    curve = kerr_equivalent_max_spin_curve(ell_km=ell_km)
+    binaries = evaluate_xray_binary_spins(ell_km=ell_km)
+    if as_json:
+        print(json.dumps({"ell_km": ell_km, "spin_curve": curve, "xray_binaries": binaries}, indent=2))
+        return 0
+    print(
+        f"Phenomenological Kerr-Hayward eta-Matched Spin Bounds (ell = {ell_km:.6f} km; hypothesis metric):"
+    )
+    for row in curve:
+        print(
+            f"  M={row['mass_Msun']:>4.1f} M_sun  a_max(KH)={row['a_max_KH']:.4f}  "
+            f"eta_max={row['eta_max']:.5f}  a_max^Kerr(eta)={row['a_Kerr_equiv_by_eta']:.3f}"
+        )
+    print(f"X-ray binaries passing (r_ISCO, eta) check: {binaries['passed_count']}/{binaries['total_count']}")
+    return 0
+
+
 def generate_markdown_report() -> str:
     """Generate live-computed Markdown benchmark tables synced with README.md."""
     census = run_catalog_horizon_census()
     echo = evaluate_detector_hierarchy()
+    spin_curve = kerr_equivalent_max_spin_curve()
     lines = [
-        "### LVK Benchmark Events (`ell = 2.201673 km`, `a_* = 0.88`)",
+        "### LVK Benchmark Events (`ell = 2.201673 km`, `a_* = 0.88`, `R = 0.50` upper bound)",
         "",
         "| Event | `M_f` [`M_sun`] | `ell / M_f` | Horizon (`a_*=0.88`) | `Delta_f` [Hz] | `ET-D SNR` | `D_{SNR=8}` [Mpc] |",
         "|---|---:|---:|:---:|---:|---:|---:|",
@@ -115,19 +135,40 @@ def generate_markdown_report() -> str:
         )
     lines.extend([
         "",
-        "### Detector Echo Sensitivity (`M = 4.80 M_sun`, `a_* = 0.88`, `D_L = 40 Mpc`, `R = 0.50`)",
+        "### Detector Echo Sensitivity (`M = 4.80 M_sun`, `a_* = 0.88`, `D_L = 40 Mpc`, `R = 0.50` upper bound)",
         "",
         "| Detector | Matched-Filter SNR | `SNR = 8` Horizon [Mpc] |",
         "|---|---:|---:|",
     ])
     for d in echo["detectors"]:
         lines.append(f"| `{d['detector']}` | `{d['SNR']:.2f}` | `{d['horizon_SNR8_Mpc']:.2f}` |")
+    lines.extend([
+        "",
+        "### Kerr-Equivalent Maximum Spin Curve (`ell = 2.201673 km`, phenomenological Kerr–Hayward hypothesis)",
+        "",
+        "| `M` [`M_sun`] | `a_max` (KH) | `eta_max = 1 - E_ISCO` | `a_max^Kerr` (`eta`-matched) |",
+        "|---:|---:|---:|---:|",
+    ])
+    for s in spin_curve:
+        lines.append(
+            f"| `{s['mass_Msun']:.1f}` | `{s['a_max_KH']:.4f}` | `{s['eta_max']:.5f}` | `{s['a_Kerr_equiv_by_eta']:.3f}` |"
+        )
     return "\n".join(lines)
 
 
 def _cmd_report(as_json: bool) -> int:
     if as_json:
-        print(json.dumps({"census": run_catalog_horizon_census(), "echoes": evaluate_detector_hierarchy()}, indent=2))
+        print(
+            json.dumps(
+                {
+                    "census": run_catalog_horizon_census(),
+                    "echoes": evaluate_detector_hierarchy(),
+                    "spin_curve": kerr_equivalent_max_spin_curve(),
+                    "xray_binaries": evaluate_xray_binary_spins(),
+                },
+                indent=2,
+            )
+        )
         return 0
     print(generate_markdown_report())
     return 0
@@ -161,6 +202,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_qp.add_argument("--ell-km", type=float, default=DEFAULT_CORE_SCALE_KM)
     p_qp.add_argument("--json", action="store_true")
 
+    p_sp = sub.add_parser("spins", help="eta-matched Kerr-equivalent spin bounds and 9-binary check.")
+    p_sp.add_argument("--ell-km", type=float, default=DEFAULT_CORE_SCALE_KM)
+    p_sp.add_argument("--json", action="store_true")
+
     p_rep = sub.add_parser("report", help="Print live-computed Markdown tables synced to README.md.")
     p_rep.add_argument("--json", action="store_true")
 
@@ -178,6 +223,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _cmd_census(args.csv, args.ell_km, args.spin, args.json)
     if args.command == "qpo":
         return _cmd_qpo(args.ell_km, args.json)
+    if args.command == "spins":
+        return _cmd_spins(args.ell_km, args.json)
     if args.command == "report":
         return _cmd_report(args.json)
     parser.error(f"Unknown command: {args.command}")

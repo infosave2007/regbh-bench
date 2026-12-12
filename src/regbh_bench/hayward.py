@@ -46,11 +46,7 @@ def hayward_invariants(r: float, mass: float = 1.0, ell: float = 1.0) -> dict[st
     ricci_r = (2.0 * (1.0 - f_val)) / r2 - (4.0 * fp) / r - fpp
     # K = f''^2 + 4 (f'/r)^2 + 4 ((1-f)/r^2)^2
     kretschmann = (fpp * fpp) + 4.0 * ((fp / r) ** 2) + 4.0 * (((1.0 - f_val) / r2) ** 2)
-    # Weyl C^2 = (1/3) * (f'' - 2 f'/r + 2*(1-f)/r^2)^2 -- verified identical to K - 2 R_{ab}R^{ab} + R^2/3!
-    # Wait: verify exact sign at ell=0 (f=1-2M/r): f'=2M/r^2, f''=-4M/r^3 -> f'' - 2f'/r + 2*(1-f)/r^2 = (-4 - 4 + 4) M/r^3 = -4 M/r^3 -> 1/3*(16 M^2/r^6) != 48M^2/r^6!
-    # Exact static spherical Weyl formula: C^2 = (1/3) * (f'' - 2 f'/r + 2*(1-f)/r^2) wait: let's check sign: (-4 - 4 - 4)^2 / 3 = 144 / 3 = 48 M^2/r^6!
-    # So sign of (1-f)/r^2 term is MINUS 2*(1-f)/r^2! Wait check r->0 de Sitter f = 1 - r^2/ell^2:
-    # f' = -2r/ell^2 -> 2f'/r = -4/ell^2; f'' = -2/ell^2; (1-f)/r^2 = 1/ell^2 -> f'' - 2f'/r - 2(1-f)/r^2 = (-2 + 4 - 2)/ell^2 = 0 !! EXACT!!
+    # Exact static spherical Weyl invariant: C^2 = (1/3) * (f'' - 2 f'/r - 2*(1-f)/r^2)^2
     weyl_term = fpp - (2.0 * fp) / r - (2.0 * (1.0 - f_val)) / r2
     weyl_c2 = (weyl_term * weyl_term) / 3.0
 
@@ -167,4 +163,60 @@ def simulate_hayward_page_curve(
         "S_Page_final": float(series[-1]["S_Page_unitary"]),
         "S_thermal_final": float(series[-1]["S_rad_thermal"]),
         "time_series": series,
+    }
+
+
+def inner_extremal_diagnostic(mass: float = 5.0, ell: float = 1.0) -> dict[str, Any]:
+    """Compare surface gravities (kappa_+, kappa_-) of standard Hayward vs. an illustrative inner-extremal toy metric.
+
+    Following Carballo-Rubio et al. (2022, arXiv:2204.06097), the inner-extremal comparison metric is:
+      f_IE(r) = (r - r_+) * (r - r_-)^3 / [(r - r_+) * (r - r_-)^3 + 2 * M * r^2 * (r + b)],
+    with b(M, ell) = r_+ * r_-^3 / (2 * M * ell^2), which shares the same ADM mass M, de Sitter core
+    scale ell, outer/inner radii (r_+, r_-), and strictly positive denominator while setting kappa_- = 0.
+
+    CAVEAT: Illustrative toy comparison ONLY. Setting kappa_- = 0 requires mass-dependent parameter
+    fine-tuning b(M, ell) (generic fixed-action solutions admit kappa_- = 0 at most at a single fine-tuned
+    mass; see arXiv:2404.07058). Vanishing kappa_- eliminates exponential mass inflation (~ e^{kappa_- v})
+    but does NOT prove dynamical stability against polynomial curvature growth and is NOT derived from
+    a healthy 4D covariant action.
+    """
+    _require_positive("mass", mass)
+    _require_positive("ell", ell)
+    m_crit = (3.0 * math.sqrt(3.0) / 4.0) * ell
+    if mass <= m_crit * (1.0 + 1.0e-12):
+        raise ValueError(f"mass ({mass}) must exceed extremal mass (3*sqrt(3)/4)*ell ({m_crit:.6f}) so r_+ > r_- > 0")
+
+    roots = np.roots([1.0, -2.0 * mass, 0.0, 2.0 * mass * (ell ** 2)])
+    pos_roots = sorted(float(z.real) for z in roots if abs(z.imag) < 1.0e-11 and z.real > 0.0)
+    if len(pos_roots) < 2:
+        raise RuntimeError(f"Failed to resolve two positive Hayward horizons for mass={mass}, ell={ell}")
+    r_minus, r_plus = pos_roots[0], pos_roots[1]
+
+    def _hayward_kappa(rv: float) -> float:
+        den = (rv ** 3 + 2.0 * mass * (ell ** 2)) ** 2
+        fp = 2.0 * mass * rv * (rv ** 3 - 4.0 * mass * (ell ** 2)) / den
+        return abs(fp) / 2.0
+
+    b_param = (r_plus * (r_minus ** 3)) / (2.0 * mass * (ell ** 2))
+    r_grid = np.linspace(0.0, 3.0 * mass, 4000)
+    denom_grid = (r_grid - r_plus) * ((r_grid - r_minus) ** 3) + 2.0 * mass * (r_grid ** 2) * (r_grid + b_param)
+    kappa_plus_ie = ((r_plus - r_minus) ** 3) / (4.0 * mass * (r_plus ** 2) * (r_plus + b_param))
+
+    caveat = (
+        "Illustrative toy comparison ONLY: kappa_- = 0 requires mass-dependent parameter fine-tuning "
+        "b(M, ell) (generic fixed-action theories only hit kappa_- = 0 at a single mass; arXiv:2404.07058), "
+        "does NOT prove dynamical stability against polynomial growth, and has NO healthy 4D covariant action."
+    )
+    return {
+        "mass": float(mass),
+        "ell": float(ell),
+        "r_minus": float(r_minus),
+        "r_plus": float(r_plus),
+        "hayward_kappa_plus": float(_hayward_kappa(r_plus)),
+        "hayward_kappa_minus": float(_hayward_kappa(r_minus)),
+        "inner_extremal_b_param": float(b_param),
+        "inner_extremal_kappa_plus": float(kappa_plus_ie),
+        "inner_extremal_kappa_minus": 0.0,
+        "inner_extremal_denominator_min": float(np.min(denom_grid)),
+        "caveat": caveat,
     }

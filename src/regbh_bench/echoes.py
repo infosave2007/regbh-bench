@@ -100,7 +100,7 @@ def echo_energy_spectrum(
 ) -> np.ndarray:
     """Lorentzian-comb spectral energy density dE_echo/df [J/Hz] for horizonless echoes."""
     f = np.asarray(freq_hz, dtype=np.float64)
-    if reflectivity <= 0.0 or delta_f_hz <= 0.0 or mass_msun > 10.0:
+    if reflectivity <= 0.0 or delta_f_hz <= 0.0 or mass_msun > 10.0 or delta_f_hz > float(f[-1]):
         return np.zeros_like(f)
     f_env_center = 2400.0 * (4.8 / mass_msun)
     bw = 1100.0 * (4.8 / mass_msun)
@@ -120,17 +120,34 @@ def echo_energy_spectrum(
     return e_echo_total * (raw / norm)
 
 
+def boltzmann_reflectivity(freq_hz: np.ndarray | float, mass_msun: float) -> np.ndarray:
+    """Schwarzschild thermal Boltzmann wall reflectivity R_B(f) = exp(-4*pi*omega*M) = exp(-8*pi^2*f*G*M/c^3).
+
+    At the l=2 Schwarzschild QNM (omega*M = 0.37367), R_B = exp(-4*pi*0.37367) ~= 0.00914,
+    suppressing thermal echo amplitudes well below phenomenological constant R = 0.50 upper bounds.
+    """
+    if mass_msun <= 0.0:
+        raise ValueError(f"mass_msun must be strictly positive, got {mass_msun!r}")
+    f = np.asarray(freq_hz, dtype=np.float64)
+    t_m = (G_SI * mass_msun * M_SUN_KG) / (C_SI ** 3)
+    omega_m = 2.0 * math.pi * f * t_m
+    return np.exp(-4.0 * math.pi * omega_m)
+
+
 def matched_filter_snr_and_horizon(
     freq_hz: np.ndarray,
     dE_df: np.ndarray,
     asd: np.ndarray,
     dist_mpc: float,
 ) -> tuple[float, float]:
-    """Compute colored-noise optimal matched-filter echo SNR and SNR=8 horizon distance [Mpc]."""
+    """Compute sky-averaged colored-noise optimal matched-filter echo SNR and SNR=8 horizon [Mpc].
+
+    Uses the Flanagan & Hughes (1998, Eq. 5.1) sky-averaged prefactor 2*G / (5 * pi^2 * c^3 * D_L^2).
+    """
     if float(np.max(dE_df)) <= 0.0 or dist_mpc <= 0.0:
         return 0.0, 0.0
     sn = asd * asd
-    pref = (4.0 * G_SI) / (5.0 * math.pi * (C_SI ** 3) * ((dist_mpc * MPC_M) ** 2))
+    pref = (2.0 * G_SI) / (5.0 * (math.pi ** 2) * (C_SI ** 3) * ((dist_mpc * MPC_M) ** 2))
     integrand = dE_df / ((freq_hz * freq_hz) * sn)
     snr2 = pref * float(_TRAPZ(integrand, freq_hz))
     snr = math.sqrt(max(0.0, snr2))
@@ -233,7 +250,7 @@ def run_catalog_horizon_census(
         ell_over_m = ell_km / (G_M_SUN_KM * mf)
         hchk = kerr_hayward_horizon_check(a_star, ell_over_m)
         has_h = hchk["has_horizon"]
-        df_hz = 1966.705 * (4.80 / mf) if not has_h else 0.0
+        df_hz = kerr_hayward_echo_comb_hz(mf, a_star, ell_km) if not has_h else 0.0
         if not has_h and mf < 10.0:
             dE = echo_energy_spectrum(f_grid, mf, a_star, reflectivity, df_hz)
             snr_et, hor_et = matched_filter_snr_and_horizon(f_grid, dE, asd_et, dl)

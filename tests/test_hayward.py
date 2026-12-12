@@ -10,6 +10,7 @@ from regbh_bench.hayward import (
     hayward_extremal_mass_msun,
     hayward_horizon_and_temperature,
     hayward_invariants,
+    inner_extremal_diagnostic,
     kerr_hayward_horizon_check,
     simulate_hayward_page_curve,
 )
@@ -60,3 +61,14 @@ def test_horizon_check_and_validation() -> None:
     assert not kerr_hayward_horizon_check(0.88, 0.5325)["has_horizon"]
     with pytest.raises(ValueError):
         hayward_invariants(r=0.0, mass=1.0, ell=1.0)
+
+
+def test_inner_extremal_diagnostic_toy_comparison() -> None:
+    diag = inner_extremal_diagnostic(mass=5.0, ell=1.0)
+    assert diag["r_plus"] > diag["r_minus"] > 0.0
+    assert diag["hayward_kappa_minus"] > 0.5
+    assert diag["inner_extremal_kappa_minus"] == 0.0
+    assert diag["inner_extremal_denominator_min"] > 0.0
+    assert "fine-tuning" in diag["caveat"].lower()
+    with pytest.raises(ValueError):
+        inner_extremal_diagnostic(mass=1.2, ell=1.0)
